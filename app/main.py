@@ -1,25 +1,40 @@
-import socket  # noqa: F401
-import threading
+import asyncio
+from app.respstream import RESPStream
 
-def handle_client(client_socket: socket.socket):
-    while True:
-        data = client_socket.recv(1024)
-        if not data:
-            break
-        client_socket.sendall(b"+PONG\r\n")
+HOST = 'localhost'
+PORT = 6379
 
+async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+    stream = RESPStream(reader=reader)
 
-def main():
+    async for cmd in stream:
+        
+        if isinstance(cmd, list):
+            command = cmd[0].upper()
 
-    with socket.create_server(("localhost", 6379), reuse_port=True) as server_socket:
-        while True: 
-            print("Waiting for connetions...")
-            connection, addr = server_socket.accept()
+            if command == 'PING':
+                writer.write(b'+PONG\r\n')
+            
+            elif command == 'ECHO' and len(cmd) > 1:
+                msg = cmd[1]
+                response = f'${len(msg)}\r\n{msg}\r\n'
+                writer.write(response.encode())
+            
+            else:
+                writer.write(b'-ERR unknown command\r\n')
 
-            print(f"New connection from {addr}...")
-            thread = threading.Thread(target=handle_client, args=(connection,))
-            thread.start()
+        # else:
+        #     writer.write(b'-ERR protocol error\r\n')
+
+        await writer.drain()
+        
+    writer.close()
+    await writer.wait_closed()
+
+async def main():
+    server = await asyncio.start_server(client_connected_cb=handle_client, host=HOST, port=PORT)
+    async with server:
+        await server.serve_forever()
 
 if __name__ == "__main__":
-    main()
-
+    asyncio.run(main())
