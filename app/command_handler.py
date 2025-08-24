@@ -180,24 +180,26 @@ class CommandHandler:
             raise RESPHandleCMDError("wrong number of LPOP arguments")
         
         key = cmd_list[1]
+        lst = self.db.get(key)
 
-        if not self.db.get(key):
+        if lst is None or len(lst) == 0:
             return NullBulkString()
 
         if len(cmd_list) == 2:
-            pop_elem = self.db[key][0]
-            self.db[key] = self.db[key][1:]
+            pop_elem = lst[0]
+            self.db[key] = lst[1:]
             return BulkString(pop_elem)
 
         else:
             try:
                 count = int(cmd_list[2])
-                if count > len(self.db.get(key)):
-                    raise RESPHandleCMDError("count must be less than list length")
+                if count <= 0:
+                    return Array([])
 
             except ValueError:
                 raise RESPHandleCMDError("count must be integer")
 
-            pop_elems = self.db[key][:count]
-            self.db[key] = self.db[key][count:]
+            count = min(count, len(lst))
+            pop_elems = lst[:count]
+            self.db[key] = lst[count:]
             return Array([BulkString(elem) for elem in pop_elems])
