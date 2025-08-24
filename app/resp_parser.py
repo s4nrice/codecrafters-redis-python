@@ -1,3 +1,6 @@
+from app.resp_types.resp_errors import RESPError, RESPParseError
+from app.resp_types.resp_types import NullBulkString
+
 class RESPParser:
     def __init__(self):
         self.buffer = b""
@@ -12,6 +15,7 @@ class RESPParser:
 
         data_type = chr(self.buffer[0])
         self.buffer = self.buffer[1:]
+        
 
         match data_type:
             case '+':
@@ -25,7 +29,7 @@ class RESPParser:
             case '*':
                 return self._parse_array()
             case _:
-                raise ValueError(f'Incorrect RESP data type: {data_type}')
+                raise RESPParseError(f'Incorrect RESP data type')
 
 
     def _read_line(self) -> bytes:
@@ -40,7 +44,7 @@ class RESPParser:
         return data
 
     def _read_exact(self, size: int) -> bytes:
-        if size + 2> len(self.buffer):
+        if size + 2 > len(self.buffer):
             return None
         
         data = self.buffer[:size]
@@ -59,24 +63,30 @@ class RESPParser:
         if data is None:
             return None
         
-        return Exception(data.decode())
-
+        return RESPError(data.decode())
+    
     def _parse_integer(self) -> int:
         data = self._read_line()
         if data is None:
             return None
         
-        return int(data.decode())
+        try:
+            return int(data.decode())
+        except ValueError:
+            raise RESPParseError("Not valid int")
 
     def _parse_bulk_string(self) -> str:
         data = self._read_line()
         if data is None:
             return None
 
-        size = int(data.decode())
+        try:
+            size = int(data.decode())
+        except ValueError:
+            raise RESPParseError("Not valid int")
 
         if size == -1:
-            return None
+            return NullBulkString().encode()
 
         data = self._read_exact(size=size)
         if data is None:
@@ -90,7 +100,11 @@ class RESPParser:
         if data is None:
             return None
         
-        size = int(data)
+        try:
+            size = int(data.decode())
+        except ValueError:
+            raise RESPParseError("Not valid int")
+        
         array = []
 
         for _ in range(size):

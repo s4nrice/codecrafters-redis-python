@@ -1,9 +1,10 @@
 from asyncio import StreamWriter
 import time
 
-class CommandHandler:
+from app.resp_types.resp_errors import RESPHandleCMDError
+from app.resp_types.resp_types import BulkString, NullBulkString, RESPType, SimpleString
 
-    NULL_BULK_STRING = b'$-1\r\n'
+class CommandHandler:
 
     def __init__(self, writer: StreamWriter, db: dict):
         self.writer = writer
@@ -15,49 +16,63 @@ class CommandHandler:
             'SET': self._set,
         }
 
-    def handle_cmd(self, cmd_list: list):
+
+    async def handle_cmd(self, cmd_list: list):
         command = cmd_list[0].upper()
         func = self.commands.get(command)
 
-        if func:
-            func(cmd_list)
-        else:
-            self.writer.write(b'-ERR unknown command\r\n')
+        if not func:
+            raise RESPHandleCMDError("unknown command")     
 
-    def _encode_simple_string(self, message: str):
-        return f'+{message}\r\n'.encode()
-
-    def _encode_bulk_string(self, message: str):
-        return f'${len(message)}\r\n{message}\r\n'.encode()
-
-    def _ping(self, _) -> None:
-        self.writer.write(self._encode_simple_string('PONG'))
+        response = await func(cmd_list)
+        if response is not None:
+            await self._send(response)
     
-    def _echo(self, cmd_list: list) -> None:
+
+    async def _send(self, resp_type: RESPType) -> None:
+        self.writer.write(resp_type.encode())
+        await self.writer.drain()
+
+
+    def _is_expired(self, value: int) -> bool:
+        _, expire_at = value
+        return expire_at != 0 and expire_at <= time.time()
+
+
+    async def _ping(self, _) -> SimpleString:
+        return SimpleString('PONG')
+    
+
+    async def _echo(self, cmd_list: list) -> BulkString:
         if len(cmd_list) != 2:
-            return None
+            raise RESPHandleCMDError("wrong number of ECHO arguments")
         
         msg = cmd_list[1]
-        self.writer.write(self._encode_bulk_string(msg))
+        return BulkString(msg)
     
-    def _get(self, cmd_list: list) -> None:
+
+    async def _get(self, cmd_list: list) -> RESPType:
         if len(cmd_list) != 2:
-            return None
+            raise RESPHandleCMDError("wrong number of GET arguments")
         
         key = cmd_list[1]
-
         value = self.db.get(key)
 
-        if value is not None and (value[1] > time.time() or value[1] == 0):
-            self.writer.write(self._encode_bulk_string(value[0]))
+        if value is None or self._is_expired(value):
+            return NullBulkString()
+
         else:
-            self.writer.write(self.NULL_BULK_STRING)
+            return BulkString(value[0])
         
-    def _set(self, cmd_list: list) -> None:
+
+    async def _set(self, cmd_list: list) -> SimpleString:
         if len(cmd_list) < 3:
-            return None 
+            raise RESPHandleCMDError("wrong number of SET arguments")
         
         key, value = cmd_list[1:3]
+
+        if (len(cmd_list) - 3) % 2 != 0:
+            raise RESPHandleCMDError("syntax error")
 
         options = {}
         for i in range(3, len(cmd_list), 2):
@@ -66,11 +81,20 @@ class CommandHandler:
             options[option] = option_val
 
         if expire_period := options.get('PX'):
-            self.db[key] = (value, time.time() + int(expire_period) / 1000)
+            try:
+                expire_ms = int(expire_period)
+                if expire_ms <= 0:
+                    raise RESPHandleCMDError("invalid PX value, must be > 0")
+                expire_time = time.time() + expire_ms / 1000
+
+            except ValueError:
+                raise RESPHandleCMDError("PX value is not an integer")
+
+            self.db[key] = (value, expire_time)
         
         else:
             self.db[key] = (value, 0)
 
-        self.writer.write(self._encode_simple_string('OK'))
+        return SimpleString('OK')
     
     
