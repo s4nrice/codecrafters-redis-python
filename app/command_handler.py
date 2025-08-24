@@ -2,7 +2,7 @@ from asyncio import StreamWriter
 import time
 
 from app.resp_types.resp_errors import RESPHandleCMDError
-from app.resp_types.resp_types import BulkString, NullBulkString, RESPType, SimpleString, Integer
+from app.resp_types.resp_types import BulkString, NullBulkString, RESPType, SimpleString, Integer, Array
 
 class CommandHandler:
 
@@ -15,6 +15,7 @@ class CommandHandler:
             'GET': self._get,
             'SET': self._set,
             'RPUSH': self._rpush,
+            'LRANGE': self._lrange,
         }
 
 
@@ -104,8 +105,32 @@ class CommandHandler:
             raise RESPHandleCMDError("wrong number of RPUSH arguments")
         
         key = cmd_list[1]
-        
+
         self.db[key] = self.db.get(key, [])
         self.db[key].extend(cmd_list[2:])
 
         return Integer(len(self.db.get(key)))
+
+
+    async def _lrange(self, cmd_list: list) -> Array:
+        if len(cmd_list) != 4:
+            raise RESPHandleCMDError("wrong number of LRANGE arguments")
+        
+        key = cmd_list[1]
+
+        try:
+            start = int(cmd_list[2])
+            stop = int(cmd_list[3])
+        
+        except ValueError:
+                raise RESPHandleCMDError("index values must be integers")
+        
+        lst = self.db.get(key, [])
+        
+        if start >= len(lst) or start > stop:
+            return Array([])
+        
+        if stop >= len(lst):
+            stop = len(lst) - 1
+        
+        return Array([BulkString(elem) for elem in lst[start:stop + 1]])
