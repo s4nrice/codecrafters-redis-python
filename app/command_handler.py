@@ -104,8 +104,8 @@ class CommandHandler:
             raise RESPHandleCMDError("wrong number of RPUSH arguments")
         
         key = cmd_list[1]
-
-        for elem in cmd_list[3:]:
-            self.db[key] = self.db.get(key, []).append(elem)
+        
+        self.db[key] = self.db.get(key, [])
+        self.db[key].extend(cmd_list[2:])
 
         return Integer(len(self.db.get(key)))
