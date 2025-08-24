@@ -1,32 +1,17 @@
 import asyncio
-from app.respstream import RESPStream
+from app.resp_stream import RESPStream
+from app.command_handler import CommandHandler
 
 HOST = 'localhost'
 PORT = 6379
 
 async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
     stream = RESPStream(reader=reader)
+    command_handler = CommandHandler(writer=writer)
+    db = {}
 
     async for cmd in stream:
-        
-        if isinstance(cmd, list):
-            command = cmd[0].upper()
-
-            if command == 'PING':
-                writer.write(b'+PONG\r\n')
-            
-            elif command == 'ECHO' and len(cmd) > 1:
-                msg = cmd[1]
-                response = f'${len(msg)}\r\n{msg}\r\n'
-                writer.write(response.encode())
-            
-            else:
-                writer.write(b'-ERR unknown command\r\n')
-
-        # else:
-        #     writer.write(b'-ERR protocol error\r\n')
-
-        await writer.drain()
+        command_handler.handle_cmd(cmd, db)
         
     writer.close()
     await writer.wait_closed()

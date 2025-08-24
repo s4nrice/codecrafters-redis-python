@@ -2,7 +2,7 @@ class RESPParser:
     def __init__(self):
         self.buffer = b""
 
-    def feed(self, data: bytes):
+    def feed(self, data: bytes) -> None:
         self.buffer += data
     
     def parse(self):
@@ -28,7 +28,7 @@ class RESPParser:
                 raise ValueError(f'Incorrect RESP data type: {data_type}')
 
 
-    def _read_line(self):
+    def _read_line(self) -> bytes:
         sep = self.buffer.find(b'\r\n')
 
         if sep == -1:
@@ -39,7 +39,7 @@ class RESPParser:
 
         return data
 
-    def _read_exact(self, size: int):
+    def _read_exact(self, size: int) -> bytes:
         if size + 2> len(self.buffer):
             return None
         
@@ -47,28 +47,28 @@ class RESPParser:
         self.buffer = self.buffer[size + 2:]
         return data
 
-    def _parse_simple_string(self):
+    def _parse_simple_string(self) -> str:
         data = self._read_line()
         if data is None:
             return None
         
         return data.decode()
 
-    def _parse_simple_error(self):
+    def _parse_simple_error(self) -> Exception:
         data = self._read_line()
         if data is None:
             return None
         
         return Exception(data.decode())
 
-    def _parse_integer(self):
+    def _parse_integer(self) -> int:
         data = self._read_line()
         if data is None:
             return None
         
         return int(data.decode())
 
-    def _parse_bulk_string(self):
+    def _parse_bulk_string(self) -> str:
         data = self._read_line()
         if data is None:
             return None
@@ -85,7 +85,7 @@ class RESPParser:
         return data.decode()
 
 
-    def _parse_array(self):
+    def _parse_array(self) -> list:
         data = self._read_line()
         if data is None:
             return None

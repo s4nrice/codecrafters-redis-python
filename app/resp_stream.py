@@ -1,5 +1,5 @@
 from asyncio import StreamReader
-from app.respparser import RESPParser
+from app.resp_parser import RESPParser
 
 class RESPStream:
 
