@@ -18,6 +18,7 @@ class CommandHandler:
             'LPUSH': self._lpush,
             'LRANGE': self._lrange,
             'LLEN': self._llen,
+            'LPOP': self._lpop,
         }
 
 
@@ -172,3 +173,31 @@ class CommandHandler:
         key = cmd_list[1]
 
         return Integer(len(self.db.get(key, [])))
+    
+
+    async def _lpop(self, cmd_list: list) -> BulkString | Array | NullBulkString:
+        if len(cmd_list) not in [2, 3]:
+            raise RESPHandleCMDError("wrong number of LPOP arguments")
+        
+        key = cmd_list[1]
+
+        if not self.db.get(key):
+            return NullBulkString()
+
+        if len(cmd_list) == 2:
+            pop_elem = self.db[key][0]
+            self.db[key] = self.db[key][1:]
+            return BulkString(pop_elem)
+
+        else:
+            try:
+                count = int(cmd_list[2])
+                if count > len(self.db.get(key)):
+                    raise RESPHandleCMDError("count must be less than list length")
+
+            except ValueError:
+                raise RESPHandleCMDError("count must be integer")
+
+            pop_elems = self.db[key][:count]
+            self.db[key] = self.db[key][count:]
+            return Array([BulkString(elem) for elem in pop_elems])
