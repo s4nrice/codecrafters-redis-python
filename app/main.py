@@ -20,9 +20,9 @@ async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWrit
             writer.write(e.encode())
             await writer.drain()
         
-        except Exception:
-            writer.write(InternalServerError().encode())
-            await writer.drain()
+        # except Exception:
+        #     writer.write(InternalServerError().encode())
+        #     await writer.drain()
         
     writer.close()
     await writer.wait_closed()

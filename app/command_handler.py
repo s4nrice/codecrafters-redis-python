@@ -15,6 +15,7 @@ class CommandHandler:
             'GET': self._get,
             'SET': self._set,
             'RPUSH': self._rpush,
+            'LPUSH': self._lpush,
             'LRANGE': self._lrange,
         }
 
@@ -105,9 +106,24 @@ class CommandHandler:
             raise RESPHandleCMDError("wrong number of RPUSH arguments")
         
         key = cmd_list[1]
+        values = cmd_list[2:]
 
         self.db[key] = self.db.get(key, [])
-        self.db[key].extend(cmd_list[2:])
+        self.db[key].extend(values)
+
+        return Integer(len(self.db.get(key)))
+    
+
+    async def _lpush(self, cmd_list: list) -> Integer:
+        if len(cmd_list) < 3:
+            raise RESPHandleCMDError("wrong number of LPUSH arguments")
+        
+        key = cmd_list[1]
+        values = cmd_list[2:]
+        values.reverse()
+
+        self.db[key] = self.db.get(key, [])
+        self.db[key] = values + (self.db[key])
 
         return Integer(len(self.db.get(key)))
 
