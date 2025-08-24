@@ -30,7 +30,7 @@ class CommandHandler:
     def _encode_bulk_string(self, message: str):
         return f'${len(message)}\r\n{message}\r\n'.encode()
 
-    def _ping(self) -> None:
+    def _ping(self, _) -> None:
         self.writer.write(self._encode_simple_string('PONG'))
     
     def _echo(self, cmd_list: list) -> None:
@@ -66,7 +66,7 @@ class CommandHandler:
             options[option] = option_val
 
         if expire_period := options.get('PX'):
-            self.db[key] = (value, time.time() + expire_period / 1000)
+            self.db[key] = (value, time.time() + int(expire_period) / 1000)
         
         else:
             self.db[key] = (value, 0)
