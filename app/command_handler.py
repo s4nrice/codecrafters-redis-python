@@ -17,6 +17,7 @@ class CommandHandler:
             'RPUSH': self._rpush,
             'LPUSH': self._lpush,
             'LRANGE': self._lrange,
+            'LLEN': self._llen,
         }
 
 
@@ -162,3 +163,12 @@ class CommandHandler:
             stop = len(lst) - 1
         
         return Array([BulkString(elem) for elem in lst[start:stop + 1]])
+    
+
+    async def _llen(self, cmd_list: list) -> Integer:
+        if len(cmd_list) != 2:
+            raise RESPHandleCMDError("wrong number of LLEN arguments")
+
+        key = cmd_list[1]
+
+        return Integer(len(self.db.get(key, [])))
