@@ -6,12 +6,14 @@ HOST = 'localhost'
 PORT = 6379
 
 async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
-    stream = RESPStream(reader=reader)
-    command_handler = CommandHandler(writer=writer)
     db = {}
+    
+    stream = RESPStream(reader=reader)
+    command_handler = CommandHandler(writer, db)
 
     async for cmd in stream:
-        command_handler.handle_cmd(cmd, db)
+        command_handler.handle_cmd(cmd)
+        await writer.drain()
         
     writer.close()
     await writer.wait_closed()
