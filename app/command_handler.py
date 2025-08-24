@@ -2,7 +2,7 @@ from asyncio import StreamWriter
 import time
 
 from app.resp_types.resp_errors import RESPHandleCMDError
-from app.resp_types.resp_types import BulkString, NullBulkString, RESPType, SimpleString
+from app.resp_types.resp_types import BulkString, NullBulkString, RESPType, SimpleString, Integer
 
 class CommandHandler:
 
@@ -14,6 +14,7 @@ class CommandHandler:
             'ECHO': self._echo,
             'GET': self._get,
             'SET': self._set,
+            'RPUSH': self._rpush,
         }
 
 
@@ -98,3 +99,13 @@ class CommandHandler:
         return SimpleString('OK')
     
     
+    async def _rpush(self, cmd_list: list) -> Integer:
+        if len(cmd_list) < 3:
+            raise RESPHandleCMDError("wrong number of RPUSH arguments")
+        
+        key = cmd_list[1]
+
+        for elem in cmd_list[3:]:
+            self.db[key] = self.db.get(key, []).append(elem)
+
+        return Integer(len(self.db.get(key)))
