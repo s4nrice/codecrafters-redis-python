@@ -123,10 +123,22 @@ class CommandHandler:
             stop = int(cmd_list[3])
         
         except ValueError:
-                raise RESPHandleCMDError("index values must be integers")
-        
+            raise RESPHandleCMDError("index values must be integers")
+
         lst = self.db.get(key, [])
         
+        if start < 0:
+            start = len(lst) + start
+        
+        if stop < 0:
+            stop = len(lst) + stop
+
+        if start < 0:
+            start = 0
+        
+        if stop < 0:
+            return Array([])
+
         if start >= len(lst) or start > stop:
             return Array([])
         
