@@ -1,14 +1,16 @@
-from asyncio import StreamWriter
+from asyncio import StreamWriter, Future, get_event_loop, wait_for, TimeoutError
 import time
+from typing import Dict, List
 
 from app.resp_types.resp_errors import RESPHandleCMDError
 from app.resp_types.resp_types import BulkString, NullBulkString, RESPType, SimpleString, Integer, Array
 
 class CommandHandler:
 
-    def __init__(self, writer: StreamWriter, db: dict):
+    def __init__(self, writer: StreamWriter, db: dict, blpop_queue: Dict[str, List[Future]]):
         self.writer = writer
         self.db = db
+        self.blpop_queue = blpop_queue
         self.commands = {
             'PING': self._ping,
             'ECHO': self._echo,
@@ -19,10 +21,11 @@ class CommandHandler:
             'LRANGE': self._lrange,
             'LLEN': self._llen,
             'LPOP': self._lpop,
+            'BLPOP': self._blpop,
         }
 
 
-    async def handle_cmd(self, cmd_list: list):
+    async def handle_cmd(self, cmd_list: list) -> None:
         command = cmd_list[0].upper()
         func = self.commands.get(command)
 
@@ -113,7 +116,27 @@ class CommandHandler:
         self.db[key] = self.db.get(key, [])
         self.db[key].extend(values)
 
-        return Integer(len(self.db.get(key)))
+        # Notifying blpop queue
+        futures = self.blpop_queue.get(key, [])
+
+        # For some reason PUSH commands expect list lenght right after inserting values
+        # and not counting BLPOP waiters
+        len_after_push = len(self.db.get(key))
+
+        while futures and self.db[key]:
+            future = futures.pop(0)
+
+            # pop_elem = self.db[key][0]
+            # self.db[key] = self.db[key][1:]
+
+            value = await self._lpop(["LPOP", key])
+            future.set_result(Array([BulkString(key), value]))
+
+        if not futures:
+            self.blpop_queue.pop(key, None)
+
+          
+        return Integer(len_after_push)
     
 
     async def _lpush(self, cmd_list: list) -> Integer:
@@ -127,7 +150,26 @@ class CommandHandler:
         self.db[key] = self.db.get(key, [])
         self.db[key] = values + (self.db[key])
 
-        return Integer(len(self.db.get(key)))
+        # Notifying blpop queue
+        futures = self.blpop_queue.get(key, [])
+
+        # For some reason PUSH commands expect list lenght right after inserting values
+        # and not counting BLPOP waiters
+        len_after_push = len(self.db.get(key))
+
+        while futures and self.db[key]:
+            future = futures.pop(0)
+
+            # pop_elem = self.db[key][0]
+            # self.db[key] = self.db[key][1:]
+
+            value = await self._lpop(["LPOP", key])
+            future.set_result(Array([BulkString(key), value]))
+
+        if not futures:
+            self.blpop_queue.pop(key, None)
+
+        return Integer(len_after_push)
 
 
     async def _lrange(self, cmd_list: list) -> Array:
@@ -190,16 +232,56 @@ class CommandHandler:
             self.db[key] = lst[1:]
             return BulkString(pop_elem)
 
-        else:
-            try:
-                count = int(cmd_list[2])
-                if count <= 0:
-                    return Array([])
+        try:
+            count = int(cmd_list[2])
+            if count <= 0:
+                return Array([])
 
-            except ValueError:
-                raise RESPHandleCMDError("count must be integer")
+        except ValueError:
+            raise RESPHandleCMDError("count must be integer")
 
-            count = min(count, len(lst))
-            pop_elems = lst[:count]
-            self.db[key] = lst[count:]
-            return Array([BulkString(elem) for elem in pop_elems])
+        count = min(count, len(lst))
+        pop_elems = lst[:count]
+        self.db[key] = lst[count:]
+        return Array([BulkString(elem) for elem in pop_elems])
+
+
+    async def _blpop(self, cmd_list: list) -> Array | NullBulkString:
+        if len(cmd_list) != 3:
+            raise RESPHandleCMDError("wrong number of BLPOP arguments")
+        
+        key = cmd_list[1]
+        lst = self.db.get(key)
+
+        # If searched list is not empty just pop element
+        if lst:
+            pop_elem = lst[0]
+            self.db[key] = lst[1:]
+            return Array([BulkString(key), BulkString(pop_elem)])
+        
+        # timeout - double value specifying the maximum number of seconds to block
+        try:
+            timeout = float(cmd_list[2])
+            if timeout < 0:
+                raise RESPHandleCMDError("timeout must be non-negative")
+
+        except ValueError:
+            raise RESPHandleCMDError("count must be float/integer")
+       
+        if timeout == 0:
+            timeout = None
+
+        try:
+            future = get_event_loop().create_future()
+            self.blpop_queue[key] = self.blpop_queue.get(key, [])
+            self.blpop_queue[key].append(future)
+
+            # timeout = None => block until the future completes
+            result = await wait_for(future, timeout=timeout)
+            return result
+        
+        except TimeoutError:
+            self.blpop_queue[key].remove(future)
+            return NullBulkString()
+            
+            

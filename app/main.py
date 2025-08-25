@@ -6,11 +6,14 @@ from app.resp_types.resp_errors import InternalServerError, RESPError
 HOST = 'localhost'
 PORT = 6379
 
+db = {}
+blpop_queue = {}
+
+
 async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
-    db = {}
     
     stream = RESPStream(reader=reader)
-    command_handler = CommandHandler(writer, db)
+    command_handler = CommandHandler(writer, db, blpop_queue)
 
     async for cmd in stream:
         try:
